@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TikTok Commission Tracker - Monthly Summary</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js" type="module"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js" type="module"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js" type="module"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600&display=swap');
+        body { 
+            font-family: 'Kanit', sans-serif; 
+            background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            min-height: 100vh;
+            color: #f8fafc;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .modal { 
+            display: none; 
+            position: fixed; 
+            inset: 0; 
+            background: rgba(0,0,0,0.8); 
+            z-index: 100; 
+            align-items: center; 
+            justify-content: center; 
+            backdrop-filter: blur(8px); 
+        }
+        .modal.active { display: flex; }
+        .tiktok-gradient {
+            background: linear-gradient(90deg, #ff0050 0%, #00f2ea 100%);
+        }
+        .loader { border-top-color: #ff0050; animation: spinner 0.6s linear infinite; }
+        @keyframes spinner { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        input {
+            background: rgba(255, 255, 255, 0.05) !important;
+            border-color: rgba(255, 255, 255, 0.1) !important;
+            color: white !important;
+        }
+        input:focus {
+            border-color: #00f2ea !important;
+            box-shadow: 0 0 0 2px rgba(0, 242, 234, 0.2) !important;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 10px; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-2xl mx-auto pb-20">
+        <!-- Header -->
+        <div class="mb-10 text-center">
+            <div class="inline-block p-1 rounded-full tiktok-gradient mb-4">
+                <div class="bg-[#0f172a] rounded-full px-6 py-1">
+                    <span class="text-xs font-bold tracking-widest text-white uppercase">TikTok Affiliate</span>
+                </div>
+            </div>
+            <h1 class="text-4xl font-extrabold text-white mb-2 tracking-tight">บันทึกรายได้</h1>
+            <p class="text-slate-400 font-light italic">"สรุปยอดและจัดการข้อมูลรายเดือน"</p>
+            <div id="authStatus" class="mt-4 text-[10px] font-medium text-slate-500 bg-slate-800/50 inline-block px-3 py-1 rounded-full border border-slate-700">Connecting...</div>
+        </div>
+
+        <!-- Form Card -->
+        <div class="glass-card rounded-3xl p-8 mb-10 shadow-2xl">
+            <form id="commissionForm" class="space-y-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">วันที่ทำรายการ</label>
+                        <input type="date" id="dateInput" required
+                            class="w-full px-5 py-3 rounded-2xl border outline-none transition-all">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">ยอดเงิน (THB)</label>
+                        <input type="number" id="amountInput" step="0.01" placeholder="0.00" required
+                            class="w-full px-5 py-3 rounded-2xl border outline-none transition-all text-lg font-bold">
+                    </div>
+                </div>
+                <button type="submit" id="submitBtn"
+                    class="w-full tiktok-gradient text-white font-bold py-4 rounded-2xl hover:opacity-90 transform active:scale-[0.97] transition-all shadow-lg flex justify-center items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" /></svg>
+                    <span>บันทึกข้อมูลใหม่</span>
+                </button>
+            </form>
+        </div>
+
+        <!-- Stats Grid -->
+        <div class="grid grid-cols-2 gap-4 mb-10">
+            <div class="glass-card p-6 rounded-3xl border shadow-lg">
+                <p class="text-[10px] text-slate-400 uppercase font-black mb-1 tracking-widest">ยอดรวมสะสม</p>
+                <p id="totalAmount" class="text-3xl font-black text-white">฿0.00</p>
+            </div>
+            <div class="glass-card p-6 rounded-3xl border shadow-lg">
+                <p id="monthLabel" class="text-[10px] text-slate-400 uppercase font-black mb-1 tracking-widest">ยอดเดือนนี้</p>
+                <p id="monthlyAmount" class="text-3xl font-black text-[#00f2ea]">฿0.00</p>
+            </div>
+        </div>
+
+        <!-- Monthly Summary Section -->
+        <div class="mb-10">
+            <h2 class="text-xl font-bold text-white mb-4 px-2 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-[#00f2ea]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+                สรุปยอดรายเดือน
+            </h2>
+            <div id="monthlySummary" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <!-- Monthly blocks injected here -->
+            </div>
+        </div>
+
+        <!-- Detailed History -->
+        <div class="space-y-4">
+            <h2 class="text-xl font-bold text-white flex justify-between items-end px-2">
+                ประวัติรายการล่าสุด
+                <span id="dataCount" class="text-xs font-medium text-slate-500 tracking-tighter">0 รายการ</span>
+            </h2>
+            <div id="historyList" class="space-y-3">
+                <div class="text-center text-slate-600 py-10 font-light italic">กำลังโหลดข้อมูล...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals (Success, Loading, Edit) -->
+    <div id="successModal" class="modal">
+        <div class="glass-card rounded-[2rem] p-10 w-full max-w-xs mx-4 shadow-2xl text-center border-white/20">
+            <div class="w-16 h-16 tiktok-gradient text-white rounded-full flex items-center justify-center mx-auto mb-6">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" /></svg>
+            </div>
+            <h3 class="text-2xl font-black text-white mb-2">สำเร็จ</h3>
+            <p id="successMsg" class="text-slate-400 text-sm mb-8">เรียบร้อยแล้ว</p>
+            <button onclick="closeModal('successModal')" class="w-full py-3 bg-white text-black rounded-xl font-bold">ตกลง</button>
+        </div>
+    </div>
+
+    <div id="loadingModal" class="modal">
+        <div class="glass-card rounded-3xl p-8 flex flex-col items-center gap-4 border-white/10">
+            <div class="loader ease-linear rounded-full border-4 border-t-4 border-slate-700 h-10 w-10"></div>
+            <p class="font-bold text-slate-300">กำลังดำเนินการ...</p>
+        </div>
+    </div>
+
+    <div id="editModal" class="modal">
+        <div class="glass-card rounded-3xl p-8 w-full max-w-md mx-4 border-white/20">
+            <h3 class="text-2xl font-black mb-6 text-white">แก้ไขข้อมูล</h3>
+            <form id="editForm" class="space-y-6">
+                <input type="hidden" id="editDocId">
+                <input type="hidden" id="editSheetId">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 uppercase mb-2">วันที่</label>
+                    <input type="date" id="editDate" required class="w-full px-5 py-3 rounded-2xl border outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 uppercase mb-2">ยอดเงิน</label>
+                    <input type="number" id="editAmount" step="0.01" required class="w-full px-5 py-3 rounded-2xl border outline-none text-lg font-bold">
+                </div>
+                <div class="flex gap-3 pt-4">
+                    <button type="button" onclick="closeModal('editModal')" class="flex-1 py-4 rounded-2xl border border-white/10 text-slate-300">ยกเลิก</button>
+                    <button type="submit" class="flex-1 py-4 rounded-2xl tiktok-gradient text-white font-bold">อัปเดต</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, doc, deleteDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBpNos9CjfWZF1Rm3_W0bxSwmuGxcDQ2P4",
+            authDomain: "jokertiktok-ab9ac.firebaseapp.com",
+            projectId: "jokertiktok-ab9ac",
+            storageBucket: "jokertiktok-ab9ac.firebasestorage.app",
+            messagingSenderId: "155671089734",
+            appId: "1:155671089734:web:9139a2cf3660195767b047",
+            measurementId: "G-BYWPXH778D"
+        };
+
+        const appId = "jokertiktok-app";
+        const GOOGLE_SHEET_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwSHbRkVXd6Uq1WPWZV7SWLklmc5zexxSvjvII178EO3P8988KeJNfP8uOq53j0W9o/exec";
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        let user = null;
+        let localData = [];
+
+        onAuthStateChanged(auth, (u) => {
+            user = u;
+            if (user) {
+                document.getElementById('authStatus').textContent = `ID: ${user.uid.substring(0,8)}`;
+                loadData();
+            } else {
+                signInAnonymously(auth);
+            }
+        });
+
+        function loadData() {
+            const dataRef = collection(db, 'artifacts', appId, 'public', 'data', 'commissions');
+            onSnapshot(dataRef, (snapshot) => {
+                localData = [];
+                let total = 0;
+                let monthlyTotal = 0;
+                let summaryMap = {}; // เพื่อเก็บข้อมูลรายเดือน
+                
+                const now = new Date();
+                const currentMonth = now.getMonth();
+                const currentYear = now.getFullYear();
+                const monthNames = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+                
+                snapshot.forEach(d => localData.push({ docId: d.id, ...d.data() }));
+                localData.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+                document.getElementById('dataCount').textContent = `${localData.length} รายการ`;
+
+                let historyHtml = '';
+                localData.forEach(item => {
+                    const amount = parseFloat(item.amount) || 0;
+                    total += amount;
+                    
+                    const itemDate = new Date(item.date);
+                    const itemMonth = itemDate.getMonth();
+                    const itemYear = itemDate.getFullYear();
+
+                    // คำนวณยอดเดือนปัจจุบัน (Stats)
+                    if (itemMonth === currentMonth && itemYear === currentYear) {
+                        monthlyTotal += amount;
+                    }
+
+                    // จัดกลุ่มสำหรับ Monthly Summary Section
+                    const summaryKey = `${itemYear}-${itemMonth}`;
+                    if (!summaryMap[summaryKey]) {
+                        summaryMap[summaryKey] = {
+                            label: `${monthNames[itemMonth]} ${itemYear + 543}`,
+                            total: 0,
+                            count: 0,
+                            year: itemYear,
+                            month: itemMonth
+                        };
+                    }
+                    summaryMap[summaryKey].total += amount;
+                    summaryMap[summaryKey].count += 1;
+
+                    // HTML ประวัติล่าสุด
+                    const displayDate = itemDate.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+                    historyHtml += `
+                        <div class="glass-card p-4 rounded-2xl border flex justify-between items-center group">
+                            <div class="flex items-center gap-3">
+                                <div class="w-1 h-8 tiktok-gradient rounded-full opacity-40"></div>
+                                <div>
+                                    <p class="text-[10px] text-slate-500 font-bold uppercase">${item.date}</p>
+                                    <p class="font-medium text-slate-200">วันที่ ${displayDate}</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <p class="font-black text-lg text-white">฿${amount.toLocaleString(undefined, {minimumFractionDigits: 2})}</p>
+                                <div class="flex gap-1">
+                                    <button onclick="window.openEditModal('${item.docId}')" class="p-2 text-slate-500 hover:text-[#00f2ea]">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                                    </button>
+                                    <button onclick="window.deleteEntry('${item.docId}', '${item.id}')" class="p-2 text-slate-500 hover:text-[#ff0050]">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>`;
+                });
+
+                // แสดงผล Monthly Summary
+                let summaryHtml = '';
+                const sortedSummaryKeys = Object.keys(summaryMap).sort((a,b) => {
+                    const [yA, mA] = a.split('-').map(Number);
+                    const [yB, mB] = b.split('-').map(Number);
+                    return yB - yA || mB - mA;
+                });
+
+                sortedSummaryKeys.forEach(key => {
+                    const s = summaryMap[key];
+                    const isCurrent = (s.month === currentMonth && s.year === currentYear);
+                    summaryHtml += `
+                        <div class="glass-card p-4 rounded-2xl border ${isCurrent ? 'border-[#00f2ea]/30 bg-[#00f2ea]/5' : 'border-white/5'}">
+                            <div class="flex justify-between items-start mb-1">
+                                <p class="text-xs font-bold text-slate-400">${s.label}</p>
+                                <span class="text-[9px] bg-slate-800 text-slate-500 px-2 py-0.5 rounded-full">${s.count} รายการ</span>
+                            </div>
+                            <p class="text-xl font-black ${isCurrent ? 'text-[#00f2ea]' : 'text-white'}">฿${s.total.toLocaleString(undefined, {minimumFractionDigits: 2})}</p>
+                        </div>`;
+                });
+
+                document.getElementById('monthlySummary').innerHTML = summaryHtml || '<p class="col-span-2 text-center text-slate-600 italic py-4">ไม่มีข้อมูลสรุป</p>';
+                document.getElementById('historyList').innerHTML = historyHtml || '<div class="text-center text-slate-600 py-10">ไม่พบรายการ</div>';
+                document.getElementById('totalAmount').textContent = `฿${total.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+                document.getElementById('monthlyAmount').textContent = `฿${monthlyTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
+                document.getElementById('monthLabel').textContent = `ยอดเดือน ${monthNames[currentMonth]}`;
+            });
+        }
+
+        // --- Firebase Actions ---
+        document.getElementById('commissionForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            showModal('loadingModal');
+            const payload = {
+                id: crypto.randomUUID(),
+                date: document.getElementById('dateInput').value,
+                amount: parseFloat(document.getElementById('amountInput').value),
+                createdAt: new Date().toISOString()
+            };
+            try {
+                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'commissions'), payload);
+                await syncToSheet('CREATE', payload);
+                closeModal('loadingModal');
+                showSuccess("บันทึกสำเร็จ");
+                e.target.reset();
+                document.getElementById('dateInput').valueAsDate = new Date();
+            } catch (err) { closeModal('loadingModal'); alert(err.message); }
+        });
+
+        document.getElementById('editForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const docId = document.getElementById('editDocId').value;
+            showModal('loadingModal');
+            const payload = {
+                date: document.getElementById('editDate').value,
+                amount: parseFloat(document.getElementById('editAmount').value),
+                updatedAt: new Date().toISOString()
+            };
+            try {
+                await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'commissions', docId), payload);
+                await syncToSheet('UPDATE', { action: 'UPDATE', id: document.getElementById('editSheetId').value, ...payload });
+                closeModal('loadingModal'); closeModal('editModal'); showSuccess("อัปเดตแล้ว");
+            } catch (err) { closeModal('loadingModal'); alert("FAILED"); }
+        });
+
+        window.deleteEntry = async (docId, sheetId) => {
+            if (!confirm("ต้องการลบใช่หรือไม่?")) return;
+            showModal('loadingModal');
+            try {
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'commissions', docId));
+                await syncToSheet('DELETE', { action: 'DELETE', id: sheetId });
+                closeModal('loadingModal'); showSuccess("ลบแล้ว");
+            } catch (err) { closeModal('loadingModal'); alert("FAILED"); }
+        };
+
+        async function syncToSheet(action, data) {
+            if (!GOOGLE_SHEET_WEB_APP_URL) return;
+            try { await fetch(GOOGLE_SHEET_WEB_APP_URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ action, ...data }) }); } 
+            catch (e) { console.warn(e); }
+        }
+
+        window.openEditModal = (docId) => {
+            const item = localData.find(d => d.docId === docId);
+            if (!item) return;
+            document.getElementById('editDocId').value = docId;
+            document.getElementById('editSheetId').value = item.id;
+            document.getElementById('editDate').value = item.date;
+            document.getElementById('editAmount').value = item.amount;
+            showModal('editModal');
+        };
+
+        window.showModal = (id) => document.getElementById(id).classList.add('active');
+        window.closeModal = (id) => document.getElementById(id).classList.remove('active');
+        window.showSuccess = (msg) => { document.getElementById('successMsg').textContent = msg; showModal('successModal'); };
+        document.getElementById('dateInput').valueAsDate = new Date();
+    </script>
+</body>
+</html>
